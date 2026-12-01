@@ -60,3 +60,31 @@ def test_http_check_does_not_start_another_batch_while_workers_are_blocked(
         assert second["failed_endpoints"] == endpoints
     finally:
         release.set()
+
+
+def test_http_check_recovers_after_a_timed_out_batch_finishes(monkeypatch):
+    # A batch that overruns its deadline leaves its futures in the in-flight
+    # set. Once they finish, the next call must clear them and run normally
+    # instead of raising "Set changed size during iteration".
+    endpoints = [f"https://{index}.example" for index in range(4)]
+    release = threading.Event()
+
+    def blocked_http(url, timeout):
+        release.wait(timeout=5)
+        return True, 10.0
+
+    monkeypatch.setattr(diagnostics, "check_http", blocked_http)
+    try:
+        diagnostics.check_multi_http(endpoints=endpoints, timeout=-0.95)
+    finally:
+        release.set()
+    wait(list(diagnostics._HTTP_IN_FLIGHT))
+
+    monkeypatch.setattr(
+        diagnostics, "check_http", lambda url, timeout: (True, 10.0)
+    )
+    result = diagnostics.check_multi_http(endpoints=endpoints, timeout=1)
+
+    assert result["success_count"] == len(endpoints)
+    assert result["all_succeeded"] is True
+    assert not diagnostics._HTTP_IN_FLIGHT

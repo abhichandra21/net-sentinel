@@ -204,7 +204,7 @@ def check_multi_http(endpoints=None, timeout=10.0):
     deadline = timeout + 1
     with _HTTP_BATCH_LOCK:
         _HTTP_IN_FLIGHT.difference_update(
-            future for future in _HTTP_IN_FLIGHT if future.done()
+            {future for future in _HTTP_IN_FLIGHT if future.done()}
         )
         if _HTTP_IN_FLIGHT:
             logger.warning(
